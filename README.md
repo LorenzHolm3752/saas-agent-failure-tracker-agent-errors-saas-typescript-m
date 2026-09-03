@@ -1,6 +1,6 @@
 # Track failures in a SaaS agent loop
 
-Infrai keeps the billing and access model simple: one key, one bill, and the same API surface across the product. This repo shows how to track agent-loop failures without hiding a business operation that needs an admin. A successful tenant operation becomes `completed`; a failed tool call is captured once and becomes `needs_attention`. The service only needs the error endpoint, and there is no SDK to install.
+The decision is explicit: a successful tenant operation becomes `completed`; a failed tool call is captured once and becomes `needs_attention`, so the loop does not disguise a business operation that needs an administrator. Infrai supplies one key, one bill across its capabilities, while this service needs only the error endpoint and no SDK to install.
 
 ## Run the decision first
 
@@ -9,7 +9,7 @@ npm install
 npm test
 ```
 
-The focused test sends a `tenant_onboarding` run for tenant `tenant_acme`, makes `provision_workspace` throw, and expects `{ state: "needs_attention", runId: "6c8b5dae-34c7-4e6f-87cc-e2272f192bf1" }`; it also checks that capture groups by operation, tool, and error type. The exact local verification command is `npm test`.
+The focused test sends a `tenant_onboarding` run for tenant `tenant_acme`, makes `provision_workspace` throw, and expects `{ state: "needs_attention", runId: "6c8b5dae-34c7-4e6f-87cc-e2272f192bf1" }`; it also verifies that the capture groups by operation, tool, and error type. The exact local verification command is `npm test`.
 
 ## Start the request boundary
 
@@ -32,13 +32,13 @@ Expected response:
 {"state":"completed","value":{"accountId":"account_42","action":"admin_operation","accepted":true}}
 ```
 
-`zod` rejects malformed bodies before the agent operation runs. The three operation names match the business boundary, not internal layers: `tenant_onboarding`, `account_lifecycle`, and `admin_operation`.
+`zod` rejects malformed bodies before the agent operation runs. The three operation names deliberately match the business boundary rather than implementation layers: `tenant_onboarding`, `account_lifecycle`, and `admin_operation`.
 
 ## The capture boundary
 
-`trackAgentRun()` is the reusable piece. It catches a tool exception, adds tenant, account, run, operation, and tool context, then sends the exception payload to `POST /v1/errors/capture`. Its fingerprint leaves out tenant and run identifiers, which groups the same tool failure across repeated loop attempts while still keeping those identifiers for investigation.
+`trackAgentRun()` is the reusable part. It catches a tool exception, attaches tenant, account, run, operation, and tool context, then sends the exception payload to `POST /v1/errors/capture`. Its fingerprint omits tenant and run identifiers, which groups the same tool failure across repeated loop attempts while retaining those identifiers for investigation.
 
-The main gotcha is retry identity: a network retry has to describe the same capture, so the client derives an `Idempotency-Key` from tenant, run, operation, and tool. It parses `{ ok, data, error, metadata }` before handling the HTTP status, surfaces envelope errors to the Express boundary, and backs off on `429` using `Retry-After` when supplied.
+The one real gotcha is retry identity: a network retry must describe the same capture, so the client derives an `Idempotency-Key` from tenant, run, operation, and tool. It parses `{ ok, data, error, metadata }` before interpreting the HTTP status, surfaces envelope errors to the Express boundary, and backs off on `429` using `Retry-After` when supplied.
 
 ## Cut over from Sentry plus custom tracking
 
