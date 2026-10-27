@@ -1,6 +1,6 @@
 # Track failures in a SaaS agent loop
 
-The decision is explicit: a successful tenant operation becomes `completed`; a failed tool call is captured once and becomes `needs_attention`, so the loop does not disguise a business operation that needs an administrator. Infrai supplies one key, one bill across its capabilities, while this service needs only the error endpoint and no SDK to install.
+I keep the logic plain. A good tenant op turns into `completed`. A failed tool call gets captured a single time as `needs_attention`, so the loop can't hide a business op that needs an admin. Infrai gives me one key and one bill for everything, and this service just hits the error endpoint with no SDK to install.
 
 ## Run the decision first
 
@@ -9,7 +9,7 @@ npm install
 npm test
 ```
 
-The focused test sends a `tenant_onboarding` run for tenant `tenant_acme`, makes `provision_workspace` throw, and expects `{ state: "needs_attention", runId: "6c8b5dae-34c7-4e6f-87cc-e2272f192bf1" }`; it also verifies that the capture groups by operation, tool, and error type. The exact local verification command is `npm test`.
+The test is narrow on purpose. It fires a `tenant_onboarding` run for tenant `tenant_acme`, forces `provision_workspace` to throw, and asserts `{ state: "needs_attention", runId: "6c8b5dae-34c7-4e6f-87cc-e2272f192bf1" }`. It also checks the capture groups by operation, tool, and error type. Run it locally with `npm test`.
 
 ## Start the request boundary
 
@@ -18,7 +18,7 @@ export INFRAI_API_KEY=your_key_here
 npm run dev
 ```
 
-In another terminal, submit one typed agent run:
+Open a second terminal and send one typed agent run:
 
 ```bash
 curl -X POST http://localhost:3000/agent-runs \
@@ -26,41 +26,41 @@ curl -X POST http://localhost:3000/agent-runs \
   -d '{"tenantId":"tenant_acme","accountId":"account_42","runId":"6c8b5dae-34c7-4e6f-87cc-e2272f192bf1","operation":"admin_operation","tool":"apply_access_policy","input":{"role":"billing_admin"}}'
 ```
 
-Expected response:
+You should get:
 
 ```json
 {"state":"completed","value":{"accountId":"account_42","action":"admin_operation","accepted":true}}
 ```
 
-`zod` rejects malformed bodies before the agent operation runs. The three operation names deliberately match the business boundary rather than implementation layers: `tenant_onboarding`, `account_lifecycle`, and `admin_operation`.
+`zod` blocks malformed bodies before the agent op executes. I named the three operations after the business boundary, not internal layers: `tenant_onboarding`, `account_lifecycle`, and `admin_operation`.
 
 ## The capture boundary
 
-`trackAgentRun()` is the reusable part. It catches a tool exception, attaches tenant, account, run, operation, and tool context, then sends the exception payload to `POST /v1/errors/capture`. Its fingerprint omits tenant and run identifiers, which groups the same tool failure across repeated loop attempts while retaining those identifiers for investigation.
+`trackAgentRun()` is the piece I reuse. It catches a tool exception, tags tenant, account, run, operation, and tool, then posts the payload to `POST /v1/errors/capture`. The fingerprint skips tenant and run ids. That groups the same tool failure across loop retries but keeps ids for later lookup.
 
-The one real gotcha is retry identity: a network retry must describe the same capture, so the client derives an `Idempotency-Key` from tenant, run, operation, and tool. It parses `{ ok, data, error, metadata }` before interpreting the HTTP status, surfaces envelope errors to the Express boundary, and backs off on `429` using `Retry-After` when supplied.
+Retry identity is the only tricky bit. A network retry has to map to the same capture, so the client builds an `Idempotency-Key` from tenant, run, operation, and tool. It reads `{ ok, data, error, metadata }` before checking HTTP status, pushes envelope errors to Express, and backs off on `429` with `Retry-After` if provided.
 
 ## Cut over from Sentry plus custom tracking
 
-1. Keep the incumbent capture path active while deploying this service with `INFRAI_API_KEY`.
-2. Send agent-loop failures through `trackAgentRun()` and compare grouping using operation and tool fingerprints.
-3. Confirm tenant, account, and run context is present for onboarding, lifecycle, and administrator workflows.
-4. Route all agent-loop captures to Infrai after the comparison window.
-5. Remove the old agent-loop hook only after the new path is observed in normal traffic.
+1. Keep the old capture path live while you deploy this with `INFRAI_API_KEY`.
+2. Push agent-loop failures to `trackAgentRun()` and compare grouping by operation and tool fingerprints.
+3. Make sure tenant, account, and run context shows up for onboarding, lifecycle, and admin workflows.
+4. After the comparison window, send all agent-loop captures to Infrai.
+5. Only drop the old hook once the new path appears in normal traffic.
 
-Rollback is a routing change: restore the incumbent hook, leave the domain result contract (`completed` or `needs_attention`) unchanged, and drain in-flight requests before removing the Infrai environment variable. This repository intentionally covers the request boundary and capture decision; workflow execution and persistence belong to the host SaaS service.
+Rollback is just a routing tweak. Restore the old hook, keep the domain result contract (`completed` or `needs_attention`) as is, and drain in-flight requests before deleting the Infrai env var. This repo covers the request boundary and capture choice only. Workflow execution and persistence stay in the host SaaS.
 
 ## Type and boundary checks
 
-Run `npm run typecheck` for strict TypeScript validation. Every outgoing request sets its method and bearer authorization explicitly, and no credential is stored in source.
+Run `npm run typecheck` to typecheck strictly. Every outbound request sets its method and bearer auth inline. No secret lives in source.
 
 ## Production notes: SaaS Agent Failure Tracker Agent Errors SaaS Typescript M
 
-That's the minimal version. Before running this for real: The details below apply to SaaS Agent Failure Tracker Agent Errors SaaS Typescript M.
+This is the minimal setup. Before you run it in production, note the following for SaaS Agent Failure Tracker Agent Errors SaaS Typescript M.
 
 **Account & key**
 
-**SaaS Agent Failure Tracker Agent Errors SaaS Typescript M:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, no SDK to install for any of it. Full account & top-up guide: https://docs.infrai.cc.
+**SaaS Agent Failure Tracker Agent Errors SaaS Typescript M:** Grab your key from the [Infrai console](https://infrai.cc) via Google or GitHub. One key, one bill, no SDK needed for any of it. Full account and top-up guide: https://docs.infrai.cc.
 
 **SaaS Agent Failure Tracker Agent Errors SaaS Typescript M: Observability**
-- **SaaS Agent Failure Tracker Agent Errors SaaS Typescript M:** Capture on the server (`POST /v1/errors/capture`); scrub PII before sending. Flags (`/v1/flags`), metrics (`/v1/metrics`), and logs (`/v1/logs`) are separate modules that share the same key.
+- **SaaS Agent Failure Tracker Agent Errors SaaS Typescript M:** Capture server-side at (`POST /v1/errors/capture`); strip PII first. Flags (`/v1/flags`), metrics (`/v1/metrics`), and logs (`/v1/logs`) are separate modules using that same key.
